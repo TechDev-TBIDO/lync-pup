@@ -206,6 +206,10 @@ Route::middleware(['auth', 'role:Admin', 'active-admin', 'select-cohort'])->pref
         Route::patch('/{user}/enable', [AdminManagementController::class, 'enable'])->name('enable');
         Route::post('/{user}/transfer', [AdminManagementController::class, 'transfer'])->name('transfer');
     });
+
+    // C-02: Security Log, Super Admin only (same lock as Manage Admins).
+    Route::get('/security-log', [\App\Http\Controllers\Admin\SecurityLogController::class, 'index'])
+        ->middleware('can:manage-admins')->name('security-log');
 });
 
 // Startup-only routes (future modules nest here)

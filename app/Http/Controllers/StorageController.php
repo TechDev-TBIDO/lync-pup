@@ -2,6 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\InformationSheet;
+use App\Models\Roadblock;
+use App\Support\SecurityLog;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\HeaderUtils;
@@ -37,6 +40,13 @@ class StorageController extends Controller
             abort(404);
         }
 
+        // C-01 (IAS2 report): founder uploads (information sheet documents
+        // and roadblock files) are private. Everything else on the public
+        // disk (avatars, logos, mentor photos) stays public as before.
+        if ($denied = $this->authorizePrivatePath($path, $request)) {
+            return $denied;
+        }
+
         // Performance: on Azure the "public" disk is Cloudflare R2, so every
         // call below is a network round trip. The old exists() + response()
         // pair made four of them per file (exists, mimeType, size, read)
@@ -69,5 +79,44 @@ class StorageController extends Controller
             'Cache-Control' => 'private, max-age=604800',
             'X-Content-Type-Options' => 'nosniff',
         ]);
+    }
+
+    /**
+     * C-01: returns null when the file may be served, or a response to send
+     * instead. Guests are sent to login. A signed-in user who does not own
+     * the file gets a 404 (not 403) so the URL does not confirm that the file
+     * exists. Allowed: an active admin, or the founder who owns the startup.
+     */
+    private function authorizePrivatePath(string $path, Request $request): ?Response
+    {
+        if (! preg_match('#^(information-sheets|roadblocks)/(\d+)/#', $path, $m)) {
+            return null;
+        }
+
+        $user = $request->user();
+
+        if (! $user) {
+            SecurityLog::record('file_denied', ['reason' => 'not_signed_in', 'folder' => $m[1]]);
+
+            return redirect()->guest(route('login'));
+        }
+
+        $record = $m[1] === 'information-sheets'
+            ? InformationSheet::with('startup')->find($m[2])
+            : Roadblock::with('startup')->find($m[2]);
+
+        $ownerId = $record?->startup?->user_id;
+        $isStaff = $user->isAdmin() && ! $user->isDisabledAdmin() && ! $user->isPendingInvitation();
+
+        if ($ownerId === null) {
+            abort(404);
+        }
+
+        if ($isStaff || (int) $user->id === (int) $ownerId) {
+            return null;
+        }
+
+        SecurityLog::record('file_denied', ['reason' => 'not_owner', 'folder' => $m[1]]);
+        abort(404);
     }
 }

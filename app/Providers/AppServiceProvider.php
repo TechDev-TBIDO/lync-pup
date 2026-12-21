@@ -9,6 +9,7 @@ use App\Models\Roadblock;
 use App\Models\Startup;
 use App\Notifications\NewRoadblockSubmitted;
 use App\Support\RiskEngine;
+use App\Support\SecurityLog;
 use Illuminate\Auth\Events\Verified;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Auth\Notifications\VerifyEmail;
@@ -59,6 +60,18 @@ class AppServiceProvider extends ServiceProvider
         // no startup should ever sit "unassigned" — the Unassigned cohort
         // filter has been removed app-wide).
         Event::listen(Verified::class, AssignLatestCohortOnVerification::class);
+
+        // C-02: security event log. Sign-in, failure, lockout, sign-out.
+        // Emails typed at the login form are stored only as a short hash.
+        Event::listen(\Illuminate\Auth\Events\Login::class, fn ($e) => SecurityLog::record('login_success', [], $e->user));
+        Event::listen(\Illuminate\Auth\Events\Logout::class, fn ($e) => $e->user ? SecurityLog::record('logout', [], $e->user) : null);
+        Event::listen(\Illuminate\Auth\Events\Failed::class, fn ($e) => SecurityLog::record('login_failed', [
+            'email_hash' => SecurityLog::emailHash($e->credentials['email'] ?? null),
+            'account_exists' => $e->user !== null,
+        ]));
+        Event::listen(\Illuminate\Auth\Events\Lockout::class, fn ($e) => SecurityLog::record('login_lockout', [
+            'email_hash' => SecurityLog::emailHash($e->request->input('email')),
+        ]));
 
         // Branded verification email for the self-service Founder
         // registration flow, replacing Laravel's default plain-text one.

@@ -14,6 +14,9 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware) {
         $middleware->trustProxies(at: '*');
 
+        // C-03: baseline security headers on every response.
+        $middleware->append(\App\Http\Middleware\SecurityHeaders::class);
+
         // Performance diagnostics header (see App\Http\Middleware\ServerTiming).
         $middleware->prepend(\App\Http\Middleware\ServerTiming::class);
         
@@ -34,6 +37,14 @@ return Application::configure(basePath: dirname(__DIR__))
         $schedule->command('founders:purge-expired-rejections --force')->daily();
     })
     ->withExceptions(function (Exceptions $exceptions) {
+        // C-02: record every 403 (role check, policy, gate or abort(403)).
+        // Returns null so Laravel still renders its normal 403 page.
+        $exceptions->render(function (\Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException $e, $request) {
+            \App\Support\SecurityLog::record('access_denied');
+
+            return null;
+        });
+
         // The only signed route in the app is the emailed verification
         // link (see routes/auth.php's 'verification.verify'), which expires
         // after 3 minutes (see VerifyEmailNotification). Laravel's own

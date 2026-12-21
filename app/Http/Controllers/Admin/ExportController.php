@@ -147,6 +147,13 @@ class ExportController extends Controller
 
         $startup = Startup::findOrFail($validated['startup_id']);
 
+        // C-02: who generated an export, for which startup and documents.
+        \App\Support\SecurityLog::record('export_generated', [
+            'startup_id' => $startup->startup_id,
+            'documents' => array_values($validated['document_numbers']),
+            'format' => $validated['format'],
+        ]);
+
         $documentNumbers = collect($validated['document_numbers'])
             ->map(fn($n) => (int) $n)
             ->unique()
@@ -265,6 +272,9 @@ class ExportController extends Controller
     public function download(SavedReport $savedReport): Response
     {
         $startup = Startup::findOrFail($savedReport->startup_id);
+
+        // C-02: saved report downloaded.
+        \App\Support\SecurityLog::record('export_downloaded', ['saved_report_id' => $savedReport->getKey(), 'startup_id' => $startup->startup_id]);
         $documentNumbers = collect($savedReport->document_numbers ?? [])
             ->map(fn ($n) => (int) $n)
             ->filter(fn ($n) => isset(self::DOCUMENTS[$n]))

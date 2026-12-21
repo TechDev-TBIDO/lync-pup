@@ -48,11 +48,10 @@ class VentureExitAiGenerator
             set_time_limit(180);
         }
 
-        // Gemini's REST API authenticates via a "?key=" query string, not a
-        // Bearer header — appended directly to the URL rather than relying
-        // on a query-params helper that may not exist on every Http client
-        // version.
-        $url = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key=".urlencode($apiKey);
+        // C-03: the key travels in the x-goog-api-key header, not in a
+        // "?key=" query string, so it never shows up in URLs, proxy logs or
+        // exception messages.
+        $url = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent";
 
         // Gemini frequently answers with a 503 "this model is currently
         // experiencing high demand" when Google's own servers are
@@ -69,7 +68,8 @@ class VentureExitAiGenerator
         // Deliberately narrow to 503 only: a bad API key or malformed
         // request (4xx) would just fail the same way twice, wasting the
         // admin's time waiting on a retry that was never going to help.
-        $response = Http::timeout(75)
+        $response = Http::withHeaders(['x-goog-api-key' => $apiKey])
+            ->timeout(75)
             ->retry(2, 3000, function (\Throwable $exception) {
                 return $exception instanceof RequestException
                     && $exception->response->status() === 503;
